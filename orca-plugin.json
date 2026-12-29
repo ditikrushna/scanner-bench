@@ -1,0 +1,49 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "scanner-bench",
+  "name": "Scanner bench",
+  "version": "0.1.0",
+  "description": "Run detect-secrets, Gitleaks, Bandit, or Checkov on the current worktree and show findings in a panel.",
+  "author": {
+    "name": "ditikrushna",
+    "url": "https://github.com/ditikrushna"
+  },
+  "repository": "https://github.com/ditikrushna/scanner-bench",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "findings",
+        "title": "Scanner bench",
+        "icon": "search",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "commands": [
+      {
+        "id": "scan",
+        "title": "Scanner bench: Scan"
+      },
+      {
+        "id": "refresh",
+        "title": "Scanner bench: Refresh"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    }
+  ]
+}
