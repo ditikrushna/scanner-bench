@@ -1,11 +1,8 @@
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { resolveBinary, type BinaryResolver } from './binaries'
-import { capFindings, extractJson } from './findings'
-import { detectFileHints, type FileHints } from './match'
-import { parseScannerOutput } from './parse'
-import { commandFailed, runCommand, type CommandRunner } from './run'
+import { capFindings, extractJson } from '../findings/model'
+import { parseScannerOutput } from '../findings/parse'
 import {
   SCANNER_IDS,
   type Finding,
@@ -14,7 +11,16 @@ import {
   type ScannerRun,
   type ScanSnapshot,
   type ToolStatus
-} from './protocol'
+} from '../protocol'
+import { resolveBinary, type BinaryResolver } from './binaries'
+import { detectFileHints, type FileHints } from './hints'
+import { commandFailed, runCommand, type CommandRunner } from './run'
+import {
+  banditArgs,
+  checkovSkipArgs,
+  detectSecretsArgs,
+  detectSecretsFallbackArgs
+} from './skip'
 
 export type ScanDeps = {
   resolveBinary: BinaryResolver
@@ -31,10 +37,10 @@ const LABELS: Record<ScannerId, string> = {
 }
 
 const TIMEOUTS: Record<ScannerId, number> = {
-  'detect-secrets': 90_000,
-  gitleaks: 90_000,
-  bandit: 90_000,
-  checkov: 120_000
+  'detect-secrets': 180_000,
+  gitleaks: 180_000,
+  bandit: 120_000,
+  checkov: 180_000
 }
 
 export const defaultScanDeps: ScanDeps = {
@@ -56,6 +62,10 @@ export function resetScanDeps(): void {
 
 export function currentScanDeps(): ScanDeps {
   return activeDeps
+}
+
+export function scannerLabel(id: ScannerId): string {
+  return LABELS[id]
 }
 
 export async function probeTools(deps: ScanDeps = currentScanDeps()): Promise<ToolStatus[]> {
@@ -208,12 +218,12 @@ async function runScanner(id: ScannerId, worktree: string, deps: ScanDeps): Prom
 }
 
 async function runDetectSecrets(bin: string, worktree: string, deps: ScanDeps): Promise<Finding[]> {
-  let result = await deps.run(bin, ['scan', '--all-files', '.'], {
+  let result = await deps.run(bin, detectSecretsArgs(), {
     cwd: worktree,
     timeoutMs: TIMEOUTS['detect-secrets']
   })
-  if (commandFailed(result, [0]) && /all-files|unrecognized|unknown/i.test(result.stderr)) {
-    result = await deps.run(bin, ['scan', '.'], {
+  if (commandFailed(result, [0]) && /all-files|exclude-files|no-verify|unrecognized|unknown/i.test(result.stderr)) {
+    result = await deps.run(bin, detectSecretsFallbackArgs(), {
       cwd: worktree,
       timeoutMs: TIMEOUTS['detect-secrets']
     })
@@ -237,16 +247,20 @@ async function runGitleaks(bin: string, worktree: string, deps: ScanDeps): Promi
     ))
   )
   if (await deps.hasGit(worktree)) {
-    findings.push(
-      ...(await runGitleaksReport(
-        bin,
-        worktree,
-        deps,
-        modern
-          ? ['git', worktree, '--redact', '--no-banner', '--report-format', 'json']
-          : ['detect', '--source', worktree, '--redact', '--report-format', 'json']
-      ))
-    )
+    try {
+      findings.push(
+        ...(await runGitleaksReport(
+          bin,
+          worktree,
+          deps,
+          modern
+            ? ['git', worktree, '--redact', '--no-banner', '--report-format', 'json']
+            : ['detect', '--source', worktree, '--redact', '--report-format', 'json']
+        ))
+      )
+    } catch {
+      // Keep working-tree findings when the Git history scan fails or times out.
+    }
   }
   return dedupeGitleaks(findings)
 }
@@ -282,10 +296,16 @@ async function runGitleaksReport(
 }
 
 async function runBandit(bin: string, worktree: string, deps: ScanDeps): Promise<Finding[]> {
-  const result = await deps.run(bin, ['-r', '.', '-f', 'json', '-q'], {
+  let result = await deps.run(bin, banditArgs(), {
     cwd: worktree,
     timeoutMs: TIMEOUTS.bandit
   })
+  if (commandFailed(result, [0, 1]) && /exclude|unrecognized|unknown/i.test(`${result.stderr}\n${result.stdout}`)) {
+    result = await deps.run(bin, ['-r', '.', '-f', 'json', '-q'], {
+      cwd: worktree,
+      timeoutMs: TIMEOUTS.bandit
+    })
+  }
   const failed = commandFailed(result, [0, 1])
   if (failed) throw new Error(failed)
   return parseScannerOutput('bandit', extractJson(result.stdout || '{"results":[]}'), worktree)
@@ -308,7 +328,8 @@ async function runCheckov(bin: string, worktree: string, deps: ScanDeps): Promis
     '--skip-download',
     '--skip-results-upload',
     '--download-external-modules',
-    'false'
+    'false',
+    ...checkovSkipArgs()
   ]
   let result = await deps.run(bin, preferred, {
     cwd: worktree,

@@ -38,12 +38,13 @@ Or run the same set with `npm run ci`. Run `npm run inspect` on a clean checkout
 | --- | --- |
 | `orca-plugin.json` | Manifest, panel, commands, and capabilities |
 | `src/panel.tsx` | Sidebar UI |
-| `src/worker.ts` | Focused worktree lookup, scan, and file open |
-| `src/scan.ts` | Scanner CLI commands |
-| `src/parse.ts` | Normalize scanner JSON into findings |
+| `src/worker.ts` | Probe, scan, and finding-open handlers |
 | `src/protocol.ts` | Panel and worker request types |
+| `src/host/` | Focused worktree lookup, file open, and the Orca CLI |
+| `src/scanners/` | Installed-tool lookup, CLI arguments, and scan orchestration |
+| `src/findings/` | Path checks and scanner JSON mapped to findings |
 
-Keep panel and worker messages in `src/protocol.ts`. Prefer fixture JSON in tests so the suite does not need the scanner binaries.
+Keep panel and worker messages in `src/protocol.ts`. Scanner command lines live in `src/scanners/skip.ts`. Prefer fixture JSON in tests so the suite does not need the scanner binaries. Tests sit next to the code they cover (`*.test.ts`).
 
 ## Scope
 

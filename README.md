@@ -13,7 +13,7 @@ Use it after an agent changes a branch, before commit or pull request. Click a f
 | Bandit | Python security issues |
 | Checkov | Terraform, CloudFormation, Kubernetes, Dockerfiles, and other IaC |
 
-Scanner bench calls the real CLI tools already installed on the machine. It does not ship a homemade scanner. A missing tool is reported in the panel.
+Scanner bench calls the real CLI tools already installed on the machine. It does not ship a homemade scanner. A missing tool is reported in the panel. Scans skip generated directories such as `node_modules`, `.venv`, and `dist`. detect-secrets runs with `--no-verify` so a scan stays on the local worktree.
 
 ## Requirements
 

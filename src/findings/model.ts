@@ -1,4 +1,4 @@
-import type { Finding, ScannerId, Severity } from './protocol'
+import type { Finding, ScannerId, Severity } from '../protocol'
 
 export const FINDING_LIMIT = 400
 
@@ -61,6 +61,11 @@ export function asString(value: unknown): string | null {
 
 export function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+export function asLine(value: unknown): number | null {
+  const line = asNumber(value)
+  return line !== null && line > 0 ? line : null
 }
 
 export function extractJson(text: string): unknown {

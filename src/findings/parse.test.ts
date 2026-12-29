@@ -100,6 +100,27 @@ test('maps Checkov object and array reports', async () => {
   assert.equal(fromArray.length, 1)
 })
 
+test('treats Checkov line 0 as a missing line', async () => {
+  const root = await worktreeWith(['.github/workflows/check.yaml'])
+  const findings = parseCheckov(
+    {
+      results: {
+        failed_checks: [
+          {
+            check_id: 'CKV2_GHA_1',
+            check_name: 'Ensure top-level permissions are not set to write-all',
+            file_path: '/.github/workflows/check.yaml',
+            file_line_range: [0, 1]
+          }
+        ]
+      }
+    },
+    root
+  )
+  assert.equal(findings[0]?.file, '.github/workflows/check.yaml')
+  assert.equal(findings[0]?.line, null)
+})
+
 test('rejects paths that leave the worktree', async () => {
   const root = await worktreeWith(['ok.py'])
   assert.equal(toWorktreeRelative(root, '../secret.py'), null)

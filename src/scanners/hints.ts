@@ -1,27 +1,11 @@
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
+import { shouldSkipDir } from './skip'
 
 export type FileHints = {
   python: boolean
   iac: boolean
 }
-
-const SKIP_DIRS = new Set([
-  '.git',
-  '.hg',
-  '.svn',
-  '.orca',
-  '.venv',
-  'venv',
-  'node_modules',
-  '__pycache__',
-  'dist',
-  'build',
-  'coverage',
-  '.next',
-  '.terraform',
-  'vendor'
-])
 
 const IAC_NAMES = new Set([
   'dockerfile',
@@ -52,7 +36,7 @@ export async function detectFileHints(root: string, limit = 6000): Promise<FileH
       if (seen >= limit || (hints.python && hints.iac)) return
       const full = path.join(dir, entry.name)
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name)) continue
+        if (shouldSkipDir(entry.name)) continue
         await walk(full)
         continue
       }

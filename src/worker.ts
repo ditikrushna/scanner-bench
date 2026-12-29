@@ -1,9 +1,7 @@
-import { access } from 'node:fs/promises'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { runOrcaJson } from './orca-cli'
-import { resolveWorktreeFile } from './paths'
-import { currentScanDeps, emptySnapshot, probeTools, runScan } from './scan'
-import type { Finding, FocusedWorktree, ScanSelection, ScanSnapshot } from './protocol'
+import { focusedWorktree, openFindingFile, sameWorktree } from './host/worktree'
+import { currentScanDeps, emptySnapshot, probeTools, runScan } from './scanners/scan'
+import type { ScanSelection, ScanSnapshot, ScannerRun, ToolStatus } from './protocol'
 
 let snapshot = emptySnapshot()
 let scanning = false
@@ -21,21 +19,59 @@ export default function activate(orca: OrcaWorkerApi): void {
 }
 
 async function probe(orca: OrcaWorkerApi): Promise<ScanSnapshot> {
+  if (scanning) return snapshot
+  snapshot = await readProbe(orca)
+  return snapshot
+}
+
+async function readProbe(orca: OrcaWorkerApi): Promise<ScanSnapshot> {
   const tools = await probeTools(currentScanDeps())
   const focused = await focusedWorktree(orca)
-  snapshot = {
+  if (!sameWorktree(snapshot.worktree, focused.worktree)) {
+    return emptySnapshot({
+      tools,
+      worktree: focused.worktree,
+      error: focused.error,
+      scanners: scannerRows(tools)
+    })
+  }
+
+  return {
     ...snapshot,
     tools,
     worktree: focused.worktree,
-    error: focused.error,
-    scanners: tools.map((tool) => ({
-      id: tool.id,
-      status: tool.installed ? snapshot.scanners.find((item) => item.id === tool.id)?.status ?? 'pending' : 'missing',
-      findingCount: snapshot.scanners.find((item) => item.id === tool.id)?.findingCount ?? 0,
-      error: tool.installed ? snapshot.scanners.find((item) => item.id === tool.id)?.error ?? null : `${tool.label} is not installed.`
-    }))
+    error: focused.error ?? snapshot.error,
+    scanners: tools.map((tool) => refreshScannerRow(tool, snapshot.scanners))
   }
-  return snapshot
+}
+
+function scannerRows(tools: ToolStatus[]): ScannerRun[] {
+  return tools.map((tool) =>
+    tool.installed
+      ? { id: tool.id, status: 'pending', findingCount: 0, error: null }
+      : {
+          id: tool.id,
+          status: 'missing',
+          findingCount: 0,
+          error: `${tool.label} is not installed.`
+        }
+  )
+}
+
+function refreshScannerRow(tool: ToolStatus, previous: ScannerRun[]): ScannerRun {
+  if (!tool.installed) {
+    return {
+      id: tool.id,
+      status: 'missing',
+      findingCount: 0,
+      error: `${tool.label} is not installed.`
+    }
+  }
+  const prior = previous.find((item) => item.id === tool.id)
+  if (!prior || prior.status === 'missing') {
+    return { id: tool.id, status: 'pending', findingCount: 0, error: null }
+  }
+  return prior
 }
 
 async function startScan(
@@ -46,7 +82,8 @@ async function startScan(
   if (scanning) return snapshot
   scanning = true
   try {
-    const probed = await probe(orca)
+    const probed = await readProbe(orca)
+    snapshot = probed
     if (!probed.worktree) {
       snapshot = { ...probed, status: 'error', error: probed.error ?? 'No focused worktree.' }
       orca.panels.post('scan.changed', snapshot)
@@ -117,64 +154,8 @@ async function openFinding(orca: OrcaWorkerApi, id: string): Promise<{ opened: t
   if (!snapshot.worktree) {
     throw Object.assign(new Error('No focused worktree.'), { code: 'invalid_params' })
   }
-  await openFile(orca, snapshot.worktree, finding)
+  await openFindingFile(orca, snapshot.worktree, finding)
   return { opened: true }
-}
-
-async function openFile(
-  orca: OrcaWorkerApi,
-  worktree: FocusedWorktree,
-  finding: Finding
-): Promise<void> {
-  const absolute = resolveWorktreeFile(worktree.path, finding.file)
-  if (!absolute) {
-    throw Object.assign(new Error('That file is outside the focused worktree.'), {
-      code: 'invalid_params'
-    })
-  }
-  try {
-    await access(absolute)
-  } catch {
-    throw Object.assign(new Error('That file is not in the current worktree.'), {
-      code: 'invalid_params'
-    })
-  }
-
-  const args = ['file', 'open', finding.file, '--worktree', `path:${worktree.path}`, '--focus']
-  if (finding.line && finding.line > 0) args.push('--line', String(finding.line))
-  try {
-    await runOrcaJson(args)
-    return
-  } catch {
-    await orca.host.call('workspace.open', { workspaceId: worktree.id })
-    await orca.host.call('editor.open', { workspaceId: worktree.id, path: finding.file })
-  }
-}
-
-async function focusedWorktree(
-  orca: OrcaWorkerApi
-): Promise<{ worktree: FocusedWorktree | null; error: string | null }> {
-  const context = await orca.host.call('workspace.readContext')
-  if (!context?.workspaceId) {
-    return { worktree: null, error: 'Focus a local worktree, then scan.' }
-  }
-  const listed = await orca.host.call('workspace.list')
-  const workspace = listed.workspaces.find((item) => item.id === context.workspaceId)
-  if (!workspace) {
-    return { worktree: null, error: 'The focused worktree is no longer open in Orca.' }
-  }
-  if (workspace.hostId && workspace.hostId !== 'local') {
-    return { worktree: null, error: 'Scanner bench v1 scans the focused local worktree.' }
-  }
-  return {
-    worktree: {
-      id: workspace.id,
-      name: workspace.name,
-      branch: workspace.branch,
-      path: workspace.path
-    },
-    error: null
-  }
 }
 
 function summarize(current: ScanSnapshot): string {

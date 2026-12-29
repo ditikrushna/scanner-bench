@@ -4,6 +4,7 @@ import {
   Callout,
   EmptyState,
   Heading,
+  on,
   plugin,
   read,
   Row,
@@ -59,6 +60,9 @@ export function setup(ctx: PanelContext): void {
     plugin.on('scan.changed', (payload) => {
       set(snapshot, payload)
       if (payload.status !== 'running') set(busy, false)
+    }),
+    on('workspace.changed', () => {
+      if (read(snapshot)?.status !== 'running') void probe()
     })
   )
   void probe()
@@ -173,7 +177,7 @@ export default function Panel() {
                 severity: finding.severity,
                 rule: finding.rule,
                 file: finding.file,
-                line: finding.line,
+                line: finding.line ?? '—',
                 message: finding.message
               }
             })

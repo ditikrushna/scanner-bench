@@ -1,7 +1,7 @@
 import { access, constants } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { ScannerId } from './protocol'
+import type { ScannerId } from '../protocol'
 
 const WINDOWS_EXTS = ['.exe', '.cmd', '.bat', '']
 

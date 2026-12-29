@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
-import { resetOrcaRunner, setOrcaRunner } from './orca-cli'
-import { resetScanDeps, setScanDeps, type ScanDeps } from './scan'
+import { resetOrcaRunner, setOrcaRunner } from './host/orca-cli'
+import { resetScanDeps, setScanDeps, type ScanDeps } from './scanners/scan'
 import * as main from './worker'
 import './protocol'
 
@@ -15,11 +15,11 @@ async function fixtureWorktree(): Promise<string> {
   return root
 }
 
-function workspaceFor(root: string) {
+function workspaceFor(root: string, id = 'ws-app', name = 'app') {
   return {
-    id: 'ws-app',
+    id,
     kind: 'worktree' as const,
-    name: 'app',
+    name,
     path: root,
     branch: 'feature/scan',
     hostId: 'local'
@@ -187,6 +187,59 @@ test('refuses a remote focused worktree', async () => {
   const probed = await worker.request('scan.probe')
   assert.equal(probed.worktree, null)
   assert.equal(probed.error, 'Scanner bench v1 scans the focused local worktree.')
+  await worker.deactivate()
+  resetScanDeps()
+})
+
+test('clears missing status after a scanner is installed', async () => {
+  const root = await fixtureWorktree()
+  let gitleaksInstalled = false
+  const deps = mockDeps()
+  setScanDeps({
+    ...deps,
+    resolveBinary: async (name) => {
+      if (name === 'gitleaks' && !gitleaksInstalled) return null
+      return `/mock/${name}`
+    }
+  })
+  const worker = await mountWorker(main, { host: hostFor(root) })
+  const missing = await worker.request('scan.probe')
+  assert.equal(missing.scanners.find((item) => item.id === 'gitleaks')?.status, 'missing')
+
+  gitleaksInstalled = true
+  const installed = await worker.request('scan.probe')
+  assert.equal(installed.tools.find((tool) => tool.id === 'gitleaks')?.installed, true)
+  assert.equal(installed.scanners.find((item) => item.id === 'gitleaks')?.status, 'pending')
+  await worker.deactivate()
+  resetScanDeps()
+})
+
+test('clears findings when the focused worktree changes', async () => {
+  const first = await fixtureWorktree()
+  const second = await fixtureWorktree()
+  setScanDeps(mockDeps({ checkov: false }))
+  const host = hostFor(first)
+  const worker = await mountWorker(main, {
+    host,
+    commands: ['scan', 'refresh']
+  })
+  await worker.command('scan')
+  const scanned = await worker.request('scan.status')
+  assert.equal(scanned.findings.length > 0, true)
+
+  const next = workspaceFor(second, 'ws-other', 'other')
+  host.respond('workspace.readContext', {
+    workspaceId: next.id,
+    branch: next.branch,
+    displayName: next.name,
+    terminals: []
+  })
+  host.respond('workspace.list', { workspaces: [workspaceFor(first), next], truncated: false })
+
+  const probed = await worker.request('scan.probe')
+  assert.equal(probed.worktree?.id, 'ws-other')
+  assert.equal(probed.findings.length, 0)
+  assert.equal(probed.status, 'idle')
   await worker.deactivate()
   resetScanDeps()
 })

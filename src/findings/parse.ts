@@ -1,6 +1,6 @@
-import { asNumber, asRecord, asString, findingId, normalizeSeverity } from './findings'
+import { asLine, asNumber, asRecord, asString, findingId, normalizeSeverity } from './model'
 import { toWorktreeRelative } from './paths'
-import type { Finding, ScannerId } from './protocol'
+import type { Finding, ScannerId } from '../protocol'
 
 export function parseDetectSecrets(payload: unknown, worktree: string): Finding[] {
   const root = asRecord(payload)
@@ -15,7 +15,7 @@ export function parseDetectSecrets(payload: unknown, worktree: string): Finding[
       const file = toWorktreeRelative(worktree, asString(item.filename) ?? filename)
       if (!file) continue
       const rule = asString(item.type) ?? 'secret'
-      const line = asNumber(item.line_number)
+      const line = asLine(item.line_number)
       findings.push({
         id: findingId('detect-secrets', file, line, rule, findings.length),
         scanner: 'detect-secrets',
@@ -41,7 +41,7 @@ export function parseGitleaks(payload: unknown, worktree: string): Finding[] {
     const file = toWorktreeRelative(worktree, reported)
     if (!file) continue
     const rule = asString(item.RuleID) ?? asString(item.ruleID) ?? 'secret'
-    const line = asNumber(item.StartLine) ?? asNumber(item.startLine)
+    const line = asLine(item.StartLine) ?? asLine(item.startLine)
     const message = asString(item.Description) ?? asString(item.description) ?? rule
     findings.push({
       id: findingId('gitleaks', file, line, rule, findings.length),
@@ -68,7 +68,7 @@ export function parseBandit(payload: unknown, worktree: string): Finding[] {
     const file = toWorktreeRelative(worktree, reported)
     if (!file) continue
     const rule = asString(item.test_id) ?? 'bandit'
-    const line = asNumber(item.line_number)
+    const line = asLine(item.line_number)
     const message = asString(item.issue_text) ?? rule
     findings.push({
       id: findingId('bandit', file, line, rule, findings.length),
@@ -99,15 +99,15 @@ export function parseCheckov(payload: unknown, worktree: string): Finding[] {
       if (!file) continue
       const rule = asString(item.check_id) ?? 'checkov'
       const range = Array.isArray(item.file_line_range) ? item.file_line_range : []
-      const line = asNumber(range[0])
+      const line = asLine(range[0]) ?? asLine(asNumber(item.file_line_start))
       const message = asString(item.check_name) ?? rule
       findings.push({
-        id: findingId('checkov', file, line && line > 0 ? line : null, rule, findings.length),
+        id: findingId('checkov', file, line, rule, findings.length),
         scanner: 'checkov',
         severity: normalizeSeverity(item.severity, 'medium'),
         rule,
         file,
-        line: line && line > 0 ? line : null,
+        line,
         message
       })
     }
