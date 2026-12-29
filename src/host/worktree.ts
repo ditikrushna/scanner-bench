@@ -4,15 +4,29 @@ import { resolveWorktreeFile } from '../findings/paths'
 import type { Finding, FocusedWorktree } from '../protocol'
 import { runOrcaJson } from './orca-cli'
 
+type ListedWorkspace = {
+  id: string
+  name: string
+  branch: string | null
+  path: string
+  hostId?: string | null
+}
+
+type FocusContext = {
+  workspaceId?: string
+  branch: string
+  displayName: string
+}
+
 export async function focusedWorktree(
   orca: OrcaWorkerApi
 ): Promise<{ worktree: FocusedWorktree | null; error: string | null }> {
   const context = await orca.host.call('workspace.readContext')
-  if (!context?.workspaceId) {
+  if (!context) {
     return { worktree: null, error: 'Focus a local worktree, then scan.' }
   }
   const listed = await orca.host.call('workspace.list')
-  const workspace = listed.workspaces.find((item) => item.id === context.workspaceId)
+  const workspace = matchFocusedWorkspace(listed.workspaces, context)
   if (!workspace) {
     return { worktree: null, error: 'The focused worktree is no longer open in Orca.' }
   }
@@ -28,6 +42,27 @@ export async function focusedWorktree(
     },
     error: null
   }
+}
+
+export function matchFocusedWorkspace(
+  workspaces: ListedWorkspace[],
+  context: FocusContext
+): ListedWorkspace | null {
+  if (context.workspaceId) {
+    return workspaces.find((item) => item.id === context.workspaceId) ?? null
+  }
+  const byNameAndBranch = workspaces.filter(
+    (item) => item.name === context.displayName && sameBranch(item.branch, context.branch)
+  )
+  if (byNameAndBranch.length === 1) return byNameAndBranch[0] ?? null
+  const local = byNameAndBranch.filter((item) => !item.hostId || item.hostId === 'local')
+  if (local.length === 1) return local[0] ?? null
+  const byName = workspaces.filter((item) => item.name === context.displayName)
+  return byName.length === 1 ? (byName[0] ?? null) : null
+}
+
+function sameBranch(left: string | null | undefined, right: string | null | undefined): boolean {
+  return (left ?? '') === (right ?? '')
 }
 
 export async function openFindingFile(

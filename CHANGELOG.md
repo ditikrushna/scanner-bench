@@ -16,6 +16,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Scanner rows update after a missing tool is installed.
 - Findings clear when the focused worktree changes.
 - Checkov findings with line 0 open the file without a fake line number.
+- The focused worktree is resolved on Orca 1.4.248, where `workspace.readContext` has no workspace id.
 
 ### Changed
 

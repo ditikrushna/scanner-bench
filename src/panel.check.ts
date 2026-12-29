@@ -13,7 +13,6 @@ export default defineCheck({
   live: {
     results: {
       'workspace.readContext': {
-        workspaceId: worktree.id,
         branch: worktree.branch,
         displayName: worktree.name,
         terminals: []

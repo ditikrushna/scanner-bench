@@ -89,16 +89,19 @@ function mockDeps(installed: Partial<Record<string, boolean>> = {}): ScanDeps {
   }
 }
 
+function contextFor(workspace: { name: string; branch: string | null }) {
+  return {
+    branch: workspace.branch ?? '',
+    displayName: workspace.name,
+    terminals: []
+  }
+}
+
 function hostFor(root: string) {
   const workspace = workspaceFor(root)
   return mockHost({
     results: {
-      'workspace.readContext': {
-        workspaceId: workspace.id,
-        branch: workspace.branch,
-        displayName: workspace.name,
-        terminals: []
-      },
+      'workspace.readContext': contextFor(workspace),
       'workspace.list': { workspaces: [workspace], truncated: false },
       'workspace.open': { opened: true },
       'editor.open': { opened: true }
@@ -163,7 +166,6 @@ test('refuses a remote focused worktree', async () => {
   const host = mockHost({
     results: {
       'workspace.readContext': {
-        workspaceId: 'ws-remote',
         branch: 'main',
         displayName: 'remote',
         terminals: []
@@ -228,12 +230,7 @@ test('clears findings when the focused worktree changes', async () => {
   assert.equal(scanned.findings.length > 0, true)
 
   const next = workspaceFor(second, 'ws-other', 'other')
-  host.respond('workspace.readContext', {
-    workspaceId: next.id,
-    branch: next.branch,
-    displayName: next.name,
-    terminals: []
-  })
+  host.respond('workspace.readContext', contextFor(next))
   host.respond('workspace.list', { workspaces: [workspaceFor(first), next], truncated: false })
 
   const probed = await worker.request('scan.probe')
