@@ -40,13 +40,29 @@ export function sortFindings(findings: Finding[]): Finding[] {
   })
 }
 
-export function capFindings(findings: Finding[]): { findings: Finding[]; truncated: number } {
+/** Shares the limit between scanners, so one noisy scanner cannot hide the others. */
+export function capFindings(
+  findings: Finding[],
+  limit = FINDING_LIMIT
+): { findings: Finding[]; truncated: number } {
   const sorted = sortFindings(findings)
-  if (sorted.length <= FINDING_LIMIT) return { findings: sorted, truncated: 0 }
-  return {
-    findings: sorted.slice(0, FINDING_LIMIT),
-    truncated: sorted.length - FINDING_LIMIT
+  if (sorted.length <= limit) return { findings: sorted, truncated: 0 }
+
+  const groups = new Map<ScannerId, Finding[]>()
+  for (const finding of sorted) {
+    const group = groups.get(finding.scanner)
+    if (group) group.push(finding)
+    else groups.set(finding.scanner, [finding])
   }
+
+  // Smallest group first: what it leaves unused goes to the larger ones.
+  const bySize = [...groups.values()].sort((left, right) => left.length - right.length)
+  const kept: Finding[] = []
+  bySize.forEach((group, index) => {
+    const share = Math.ceil((limit - kept.length) / (bySize.length - index))
+    kept.push(...group.slice(0, share))
+  })
+  return { findings: sortFindings(kept), truncated: sorted.length - kept.length }
 }
 
 export function asRecord(value: unknown): Record<string, unknown> | null {

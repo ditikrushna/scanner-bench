@@ -19,7 +19,8 @@ import {
   banditArgs,
   checkovSkipArgs,
   detectSecretsArgs,
-  detectSecretsFallbackArgs
+  detectSecretsFallbackArgs,
+  isSkippedFile
 } from './skip'
 
 export type ScanDeps = {
@@ -28,6 +29,8 @@ export type ScanDeps = {
   fileHints: (root: string) => Promise<FileHints>
   hasGit: (root: string) => Promise<boolean>
 }
+
+type ScannerResult = { findings: Finding[]; warning?: string }
 
 const LABELS: Record<ScannerId, string> = {
   'detect-secrets': 'detect-secrets',
@@ -164,11 +167,18 @@ export async function runScan(options: {
 
     try {
       const result = await runScanner(id, options.worktree, deps)
-      findings = findings.concat(result)
+      const kept = result.findings.filter((item) => !isSkippedFile(item.file))
+      findings = findings.concat(kept)
       scanners.splice(
         scanners.findIndex((item) => item.id === id),
         1,
-        { id, status: 'ok', findingCount: result.length, error: null }
+        {
+          id,
+          status: 'ok',
+          findingCount: kept.length,
+          error: null,
+          ...(result.warning ? { warning: result.warning } : {})
+        }
       )
     } catch (error) {
       scanners.splice(
@@ -208,13 +218,13 @@ export async function runScan(options: {
   return snapshot
 }
 
-async function runScanner(id: ScannerId, worktree: string, deps: ScanDeps): Promise<Finding[]> {
+async function runScanner(id: ScannerId, worktree: string, deps: ScanDeps): Promise<ScannerResult> {
   const bin = await deps.resolveBinary(id)
   if (!bin) throw new Error(`${LABELS[id]} is not installed.`)
-  if (id === 'detect-secrets') return runDetectSecrets(bin, worktree, deps)
+  if (id === 'detect-secrets') return { findings: await runDetectSecrets(bin, worktree, deps) }
   if (id === 'gitleaks') return runGitleaks(bin, worktree, deps)
-  if (id === 'bandit') return runBandit(bin, worktree, deps)
-  return runCheckov(bin, worktree, deps)
+  if (id === 'bandit') return { findings: await runBandit(bin, worktree, deps) }
+  return { findings: await runCheckov(bin, worktree, deps) }
 }
 
 async function runDetectSecrets(bin: string, worktree: string, deps: ScanDeps): Promise<Finding[]> {
@@ -233,9 +243,10 @@ async function runDetectSecrets(bin: string, worktree: string, deps: ScanDeps): 
   return parseScannerOutput('detect-secrets', extractJson(result.stdout), worktree)
 }
 
-async function runGitleaks(bin: string, worktree: string, deps: ScanDeps): Promise<Finding[]> {
+async function runGitleaks(bin: string, worktree: string, deps: ScanDeps): Promise<ScannerResult> {
   const modern = await isModernGitleaks(bin, worktree, deps)
   const findings: Finding[] = []
+  let warning: string | undefined
   findings.push(
     ...(await runGitleaksReport(
       bin,
@@ -258,11 +269,13 @@ async function runGitleaks(bin: string, worktree: string, deps: ScanDeps): Promi
             : ['detect', '--source', worktree, '--redact', '--report-format', 'json']
         ))
       )
-    } catch {
-      // Keep working-tree findings when the Git history scan fails or times out.
+    } catch (error) {
+      // Keep the working-tree findings, and say that history is not covered.
+      const reason = error instanceof Error ? error.message : 'The scan failed.'
+      warning = `Git history was not scanned. ${reason}`
     }
   }
-  return dedupeGitleaks(findings)
+  return { findings: dedupeGitleaks(findings), warning }
 }
 
 async function runGitleaksReport(

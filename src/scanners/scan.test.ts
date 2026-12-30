@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { assert, test } from 'orca/testing'
 import { emptySnapshot, runScan, type ScanDeps } from './scan'
-import { detectSecretsArgs } from './skip'
+import { banditArgs, checkovSkipArgs, detectSecretsArgs, isSkippedFile } from './skip'
 
 test('skips generated directories and skips secret verification', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'scanner-bench-scan-'))
@@ -70,6 +70,12 @@ test('keeps Gitleaks working-tree findings when the Git history scan times out',
               Description: 'Detected a Generic API Key',
               File: 'app.env',
               StartLine: 4
+            },
+            {
+              RuleID: 'generic-api-key',
+              Description: 'Detected a Generic API Key',
+              File: 'pkg/dist/app.env',
+              StartLine: 4
             }
           ])
         )
@@ -92,5 +98,23 @@ test('keeps Gitleaks working-tree findings when the Git history scan times out',
   })
 
   assert.equal(snapshot.scanners.find((item) => item.id === 'gitleaks')?.status, 'ok')
+  assert.equal(
+    snapshot.scanners.find((item) => item.id === 'gitleaks')?.warning,
+    'Git history was not scanned. The scanner timed out.'
+  )
   assert.equal(snapshot.findings.some((item) => item.scanner === 'gitleaks' && item.file === 'app.env'), true)
+  assert.equal(snapshot.findings.length, 1)
+  assert.equal(snapshot.scanners.find((item) => item.id === 'gitleaks')?.findingCount, 1)
+})
+
+test('skips generated directories at any depth and keeps similar names', () => {
+  assert.equal(isSkippedFile('node_modules/x/run.py'), true)
+  assert.equal(isSkippedFile('pkg/.venv/lib/run.py'), true)
+  assert.equal(isSkippedFile('rebuild/run.py'), false)
+  assert.equal(isSkippedFile('scripts/build'), false)
+  assert.equal(banditArgs().at(-1)?.includes('*/node_modules/*'), true)
+
+  const checkovSkip = new RegExp(checkovSkipArgs()[1] ?? '')
+  assert.equal(checkovSkip.test('pkg/node_modules/y/Dockerfile'), true)
+  assert.equal(checkovSkip.test('.github/workflows/ci.yml'), false)
 })

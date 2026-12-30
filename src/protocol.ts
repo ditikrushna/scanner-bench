@@ -30,6 +30,8 @@ export type ScannerRun = {
   status: ScannerRunStatus
   findingCount: number
   error: string | null
+  /** Set when the scanner finished but part of its scan did not. */
+  warning?: string
 }
 
 export type FocusedWorktree = {

@@ -1,6 +1,6 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { focusedWorktree, openFindingFile, sameWorktree } from './host/worktree'
-import { currentScanDeps, emptySnapshot, probeTools, runScan } from './scanners/scan'
+import { currentScanDeps, emptySnapshot, probeTools, runScan, scannerLabel } from './scanners/scan'
 import type { ScanSelection, ScanSnapshot, ScannerRun, ToolStatus } from './protocol'
 
 let snapshot = emptySnapshot()
@@ -162,7 +162,11 @@ function summarize(current: ScanSnapshot): string {
   if (current.error) return current.error
   if (current.status === 'running') return 'Scan started.'
   const missing = current.tools.filter((tool) => !tool.installed).map((tool) => tool.label)
-  const count = current.findings.length
+  const count = current.findings.length + current.truncated
   const extra = missing.length > 0 ? ` Missing: ${missing.join(', ')}.` : ''
-  return `${count} finding${count === 1 ? '' : 's'}.${extra}`
+  const incomplete = current.scanners
+    .filter((item) => item.status === 'error' || item.warning)
+    .map((item) => ` ${scannerLabel(item.id)}: ${item.warning ?? item.error ?? 'The scanner failed.'}`)
+    .join('')
+  return `${count} finding${count === 1 ? '' : 's'}.${extra}${incomplete}`
 }

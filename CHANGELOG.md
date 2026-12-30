@@ -12,7 +12,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - detect-secrets no longer times out on worktrees with large `node_modules` trees.
 - Large worktrees get a longer scanner timeout, and a timed-out scan stops child processes.
 - Checkov output larger than 8 MB is parsed instead of failing as invalid JSON.
-- Gitleaks still reports working-tree leaks when the Git history scan times out.
+- Gitleaks still reports working-tree leaks when the Git history scan times out, and the panel says that history was not scanned.
+- Findings in generated directories are skipped at any depth, for every scanner.
+- Checkov findings in `.github` workflows are reported.
+- The 400-finding limit is shared between scanners, so one noisy scanner no longer hides the others.
 - Scanner rows update after a missing tool is installed.
 - Findings clear when the focused worktree changes.
 - Checkov findings with line 0 open the file without a fake line number.

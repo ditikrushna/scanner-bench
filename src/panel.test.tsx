@@ -78,6 +78,36 @@ test('shows the ready state before the first scan', async () => {
   await view.unmount()
 })
 
+test('does not report a clean result when part of a scan did not finish', async () => {
+  const host = mockHost({
+    requests: {
+      'scan.probe': () => ({
+        ...idle,
+        status: 'done',
+        scannedAt: 1,
+        scanners: idle.scanners.map((item) =>
+          item.id === 'gitleaks'
+            ? {
+                id: item.id,
+                status: 'ok',
+                findingCount: 0,
+                error: null,
+                warning: 'Git history was not scanned. The scanner timed out.'
+              }
+            : item
+        )
+      })
+    }
+  })
+  const view = await mount(panel, { host })
+  assert.equal(Boolean(view.find({ text: /Git history was not scanned/ })), true)
+  assert.equal(view.find({ label: 'No findings' }), null)
+  assert.equal(Boolean(view.find({ label: 'No findings in the completed scans' })), true)
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  await view.unmount()
+})
+
 test('shows an empty state when a scan finds nothing', async () => {
   const host = mockHost({
     requests: {

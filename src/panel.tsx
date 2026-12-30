@@ -75,6 +75,22 @@ export default function Panel() {
   const findings = current?.findings ?? []
   const missing = current?.tools.filter((tool) => !tool.installed) ?? []
   const scannerErrors = current?.scanners.filter((item) => item.status === 'error') ?? []
+  const scannerWarnings = current?.scanners.filter((item) => item.warning) ?? []
+  const incomplete = scannerErrors.length > 0 || scannerWarnings.length > 0
+  const omitted = (current?.scanners ?? [])
+    .map((item) => ({
+      id: item.id,
+      count: item.findingCount - findings.filter((finding) => finding.scanner === item.id).length
+    }))
+    .filter((item) => item.count > 0)
+  const omittedDetail =
+    omitted.length > 0
+      ? ` (${omitted.map((item) => `${item.id}: ${item.count}`).join(', ')})`
+      : ''
+  const omittedHint =
+    new Set(findings.map((finding) => finding.scanner)).size > 1
+      ? ' Select one scanner to see more of its findings.'
+      : ''
 
   return (
     <Stack gap="md">
@@ -142,12 +158,21 @@ export default function Panel() {
           {item.error ?? 'The scanner failed.'}
         </Callout>
       ))}
+      {scannerWarnings.map((item) => (
+        <Callout key={`${item.id}-warning`} tone="warning" title={`${item.id} scan is incomplete`}>
+          {item.warning}
+        </Callout>
+      ))}
       {running ? <Spinner label="Scanning the focused worktree" /> : null}
       {current?.status === 'done' && findings.length === 0 && !error ? (
         <EmptyState
-          icon="check"
-          title="No findings"
-          description="The scanners that ran did not report issues in this worktree."
+          icon={incomplete ? 'info' : 'check'}
+          title={incomplete ? 'No findings in the completed scans' : 'No findings'}
+          description={
+            incomplete
+              ? 'Part of this scan did not finish, so issues may be missing.'
+              : 'The scanners that ran did not report issues in this worktree.'
+          }
         />
       ) : null}
       {current?.status === 'idle' && findings.length === 0 && !running ? (
@@ -187,7 +212,7 @@ export default function Panel() {
       ) : null}
       {current && current.truncated > 0 ? (
         <Text muted size="xs">
-          {current.truncated} more findings omitted.
+          {current.truncated} more findings omitted{omittedDetail}.{omittedHint}
         </Text>
       ) : null}
     </Stack>
