@@ -1,6 +1,6 @@
 {
   "name": "scanner-bench",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Orca plugin that runs detect-secrets, Gitleaks, Bandit, or Checkov on the current worktree.",
   "license": "MIT",

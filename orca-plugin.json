@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "scanner-bench",
   "name": "Scanner bench",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Run detect-secrets, Gitleaks, Bandit, or Checkov on the current worktree and show findings in a panel.",
   "author": {
     "name": "ditikrushna",
